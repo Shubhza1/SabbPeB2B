@@ -1,4 +1,4 @@
-// src/pages/EnhancedMerchantOnboarding.tsx
+﻿// src/pages/EnhancedMerchantOnboarding.tsx
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -10,9 +10,10 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { supabase } from '@/lib/supabase';
 import { WelcomeScreen } from '@/components/onboarding/WelcomeScreen';
-import { MerchantRegistration } from '@/components/onboarding/MerchantRegistration';
+import MerchantRegistration from '@/components/onboarding/MerchantRegistration';
 import { KYCVerification } from '@/components/onboarding/KYCVerification';
 import { BankDetails } from '@/components/onboarding/BankDetails';
+import { ProductSelection } from '@/components/onboarding/ProductSelection';
 import { ReviewSubmit } from '@/components/onboarding/ReviewSubmit';
 import { OnboardingDashboard } from '@/components/onboarding/OnboardingDashboard';
 
@@ -25,6 +26,8 @@ export interface OnboardingData {
     businessName: string;
     gstNumber: string;
     hasGST: boolean;
+    selectedProducts?: string[];
+    settlementType?: 'same_day' | 'next_day';
     bankDetails: {
         accountNumber: string;
         ifscCode: string;
@@ -85,6 +88,7 @@ interface StepInfo {
 
 const ONBOARDING_STEPS: StepInfo[] = [
     { id: 'welcome', title: 'Welcome', description: 'Introduction to SabbPe', component: WelcomeScreen as unknown as React.ComponentType<BaseStepProps> },
+    { id: 'products', title: 'Product Selection', description: 'Choose Your Products', component: ProductSelection as unknown as React.ComponentType<BaseStepProps> },
     { id: 'registration', title: 'Registration', description: 'Personal & Business Details', component: MerchantRegistration as unknown as React.ComponentType<BaseStepProps> },
     { id: 'kyc', title: 'KYC Verification', description: 'Identity Verification', component: KYCVerification as unknown as React.ComponentType<BaseStepProps> },
     { id: 'bank-details', title: 'Bank Details', description: 'Payment Settlement Setup', component: BankDetails as unknown as React.ComponentType<BaseStepProps> },
@@ -123,10 +127,10 @@ const SuccessPopup: React.FC<{ isOpen: boolean; onClose: () => void; onGoToDashb
                         <div className="text-sm text-gray-600 text-left">
                             <p className="font-medium mb-2">What happens next:</p>
                             <ul className="space-y-1">
-                                <li>� Validation within 5-10 minutes</li>
-                                <li>� Bank API processing 24-48 hours</li>
-                                <li>� Email confirmation sent</li>
-                                <li>� Account activation once approved</li>
+                                <li>• Validation within 5-10 minutes</li>
+                                <li>• Bank API processing 24-48 hours</li>
+                                <li>• Email confirmation sent</li>
+                                <li>• Account activation once approved</li>
                             </ul>
                         </div>
                     </div>
@@ -147,6 +151,7 @@ const EnhancedOnboardingFlow: React.FC = () => {
     const { user } = useAuth();
     const [showSuccessPopup, setShowSuccessPopup] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [stepRestored, setStepRestored] = useState(false);
 
     const [onboardingData, setOnboardingData] = useState<OnboardingData>({
         fullName: '',
@@ -174,38 +179,40 @@ const EnhancedOnboardingFlow: React.FC = () => {
     const { currentStep, currentStepIndex, totalSteps, progress, nextStep, prevStep, goToStep } = useOnboardingFlow();
     const { merchantProfile, bankDetails, documents, kycData, loading: profileLoading } = useMerchantData();
 
-    type OnboardingStep = 'welcome' | 'registration' | 'kyc' | 'bank-details' | 'review' | 'dashboard';
+    type OnboardingStep = 'welcome' | 'products' | 'registration' | 'kyc' | 'bank-details' | 'review' | 'dashboard';
 
-    useEffect(() => {
-        if (merchantProfile) {
-            console.log('Populating data from merchantProfile:', merchantProfile);
-            setOnboardingData(prev => ({
-                ...prev,
-                fullName: merchantProfile.full_name || '',
-                mobileNumber: merchantProfile.mobile_number || '',
-                email: merchantProfile.email || '',
-                panNumber: merchantProfile.pan_number || '',
-                aadhaarNumber: merchantProfile.aadhaar_number || '',
-                businessName: merchantProfile.business_name || '',
-                gstNumber: merchantProfile.gst_number || '',
-            }));
-        }
-    }, [merchantProfile]);
+    const [, setSavedProgress] = useLocalStorage('onboarding-progress', {
+        currentStep,
+        completedAt: null,
+        lastUpdated: new Date().toISOString(),
+    });
 
-    const handleDataChange = (newData: Partial<OnboardingData>) => {
+    // ✅ ALL CALLBACKS DEFINED HERE (before early returns)
+    const handleDataChange = React.useCallback((newData: Partial<OnboardingData>) => {
         console.log('Updating onboarding data:', newData);
-        setOnboardingData(prev => ({
-            ...prev,
-            ...newData,
-            // Deep merge documents to avoid overwriting
-            documents: {
-                ...(prev.documents || {}),
-                ...(newData.documents || {})
-            }
-        }));
-    };
+        setOnboardingData(prev => {
+            const hasChanges = Object.keys(newData).some(key => {
+                const prevValue = prev[key as keyof OnboardingData];
+                const newValue = newData[key as keyof OnboardingData];
+                return prevValue !== newValue;
+            });
 
-    const saveRegistrationData = async () => {
+            if (!hasChanges) {
+                return prev;
+            }
+
+            return {
+                ...prev,
+                ...newData,
+                documents: {
+                    ...(prev.documents || {}),
+                    ...(newData.documents || {})
+                }
+            };
+        });
+    }, []);
+
+    const saveRegistrationData = React.useCallback(async () => {
         if (!user?.id) {
             console.error('No user ID found');
             return false;
@@ -247,89 +254,37 @@ const EnhancedOnboardingFlow: React.FC = () => {
             console.error('Error saving registration data:', error);
             return false;
         }
-    };
+    }, [user?.id, onboardingData, toast]);
 
-    const handleNextStep = async () => {
+    const handleNextStep = React.useCallback(async () => {
+        console.log('=== handleNextStep called ===');
+        console.log('Current step:', currentStep);
+
         if (currentStep === 'registration') {
             const saved = await saveRegistrationData();
             if (!saved) {
                 return;
             }
         }
+
         nextStep();
-    };
+    }, [currentStep, saveRegistrationData, nextStep]);
 
-    const [, setSavedProgress] = useLocalStorage('onboarding-progress', {
-        currentStep,
-        completedAt: null,
-        lastUpdated: new Date().toISOString(),
-    });
-
-    React.useEffect(() => {
-        setSavedProgress({
-            currentStep,
-            completedAt: currentStep === 'dashboard' ? new Date().toISOString() : null,
-            lastUpdated: new Date().toISOString(),
-        });
-    }, [currentStep, setSavedProgress]);
-
-    const [stepRestored, setStepRestored] = useState(false);
-
-    useEffect(() => {
-        if (!merchantProfile || stepRestored || profileLoading) return;
-
-        console.log('Restoring step based on profile status:', merchantProfile.onboarding_status);
-
-        const status = merchantProfile.onboarding_status;
-
-        if (status === 'approved' || status === 'verified') {
-            goToStep('dashboard');
-        } else if (status === 'submitted' || status === 'in_progress' || status === 'validating' || status === 'pending_bank_approval') {
-            goToStep('dashboard');
-        } else if (status === 'validation_failed' || status === 'rejected' || status === 'bank_rejected') {
-            goToStep('review');
+    const handleGoToStep = React.useCallback((stepId: string) => {
+        const stepExists = ONBOARDING_STEPS.find(step => step.id === stepId);
+        if (stepExists) {
+            goToStep(stepId as OnboardingStep);
         } else {
-            const hasPersonalInfo = Boolean(
-                merchantProfile.pan_number &&
-                merchantProfile.aadhaar_number &&
-                merchantProfile.business_name
-            );
-
-            const hasKYC = Boolean(kycData?.kyc_status === 'verified' || documents.length > 0);
-            const hasBankDetails = Boolean(bankDetails?.account_number);
-
-            if (hasBankDetails && hasKYC && hasPersonalInfo) {
-                goToStep('review');
-            } else if (hasBankDetails && hasPersonalInfo) {
-                goToStep('bank-details');
-            } else if (hasKYC && hasPersonalInfo) {
-                goToStep('kyc');
-            } else if (hasPersonalInfo) {
-                goToStep('kyc');
-            } else if (merchantProfile.full_name) {
-                goToStep('registration');
-            } else {
-                goToStep('welcome');
-            }
+            console.warn(`Step "${stepId}" does not exist`);
         }
-        setStepRestored(true);
-    }, [merchantProfile, bankDetails, documents, kycData, stepRestored, profileLoading, goToStep]);
+    }, [goToStep]);
 
-    const handleFinalSubmit = async () => {
+    const handleFinalSubmit = React.useCallback(async () => {
         console.log('Starting final submission with data:', onboardingData);
 
-        // DEBUG: Log what we're checking
-        console.log('Checking documents:', {
-            panCard: onboardingData.documents?.panCard,
-            aadhaarCard: onboardingData.documents?.aadhaarCard,
-            businessProof: onboardingData.documents?.businessProof,
-            cancelledCheque: onboardingData.documents?.cancelledCheque
-        });
-
-        // Validate required documents exist WITH PATHS
         const requiredDocs = ['panCard', 'aadhaarCard', 'businessProof', 'cancelledCheque'];
         const missingDocs = requiredDocs.filter(doc =>
-            !onboardingData.documents?.[doc]?.path  // Check for path, not just existence
+            !onboardingData.documents?.[doc]?.path
         );
 
         if (missingDocs.length > 0) {
@@ -338,7 +293,6 @@ const EnhancedOnboardingFlow: React.FC = () => {
                 title: "Missing Documents",
                 description: `Please upload: ${missingDocs.join(', ')}`,
             });
-            console.error('Missing document paths:', missingDocs);
             return;
         }
 
@@ -352,32 +306,13 @@ const EnhancedOnboardingFlow: React.FC = () => {
             if (!onboardingData.aadhaarNumber) validationErrors.push('Aadhaar number is required');
             if (!onboardingData.businessName) validationErrors.push('Business name is required');
 
-            if (!onboardingData.bankDetails.accountNumber || onboardingData.bankDetails.accountNumber.trim() === '') {
-                validationErrors.push('Bank account number is required');
-            }
-            if (!onboardingData.bankDetails.ifscCode || onboardingData.bankDetails.ifscCode.trim() === '') {
-                validationErrors.push('IFSC code is required');
-            }
-            if (!onboardingData.bankDetails.bankName || onboardingData.bankDetails.bankName.trim() === '') {
-                validationErrors.push('Bank name is required');
-            }
-            if (!onboardingData.bankDetails.accountHolderName || onboardingData.bankDetails.accountHolderName.trim() === '') {
-                validationErrors.push('Account holder name is required');
-            }
+            if (!onboardingData.bankDetails.accountNumber?.trim()) validationErrors.push('Bank account number is required');
+            if (!onboardingData.bankDetails.ifscCode?.trim()) validationErrors.push('IFSC code is required');
+            if (!onboardingData.bankDetails.bankName?.trim()) validationErrors.push('Bank name is required');
+            if (!onboardingData.bankDetails.accountHolderName?.trim()) validationErrors.push('Account holder name is required');
 
-            if (!onboardingData.kycData.isVideoCompleted) {
-                validationErrors.push('Video KYC must be completed');
-            }
-            if (!onboardingData.kycData.locationVerified) {
-                validationErrors.push('Location must be verified');
-            }
-
-            const requiredDocs = ['panCard', 'aadhaarCard', 'cancelledCheque'];
-            requiredDocs.forEach(doc => {
-                if (!onboardingData.documents[doc]) {
-                    validationErrors.push(`${doc.replace(/([A-Z])/g, ' $1').trim()} is required`);
-                }
-            });
+            if (!onboardingData.kycData.isVideoCompleted) validationErrors.push('Video KYC must be completed');
+            if (!onboardingData.kycData.locationVerified) validationErrors.push('Location must be verified');
 
             if (validationErrors.length > 0) {
                 toast({
@@ -398,7 +333,6 @@ const EnhancedOnboardingFlow: React.FC = () => {
                 description: "Please wait while we process your onboarding details...",
             });
 
-            // 1. Insert/Update merchant profile
             const { data: merchantData, error: merchantError } = await supabase
                 .from('merchant_profiles')
                 .upsert({
@@ -422,9 +356,6 @@ const EnhancedOnboardingFlow: React.FC = () => {
                 throw new Error(`Merchant profile failed: ${merchantError?.message}`);
             }
 
-            console.log('Merchant profile created/updated:', merchantData.id);
-
-            // 2. Insert/Update bank details
             const { error: bankError } = await supabase
                 .from('merchant_bank_details')
                 .upsert({
@@ -442,9 +373,6 @@ const EnhancedOnboardingFlow: React.FC = () => {
                 throw new Error(`Bank details failed: ${bankError.message}`);
             }
 
-            console.log('Bank details saved');
-
-            // 3. Insert documents
             const docTypeMap: Record<string, string> = {
                 'panCard': 'pan_card',
                 'aadhaarCard': 'aadhaar_card',
@@ -472,7 +400,6 @@ const EnhancedOnboardingFlow: React.FC = () => {
             }
 
             if (documentInserts.length > 0) {
-                // Delete existing documents first
                 await supabase
                     .from('merchant_documents')
                     .delete()
@@ -485,10 +412,8 @@ const EnhancedOnboardingFlow: React.FC = () => {
                 if (docsError) {
                     throw new Error(`Documents insert failed: ${docsError.message}`);
                 }
-                console.log(`${documentInserts.length} documents inserted`);
             }
 
-            // 4. Insert/Update KYC
             const { error: kycError } = await supabase
                 .from('merchant_kyc')
                 .upsert({
@@ -508,9 +433,6 @@ const EnhancedOnboardingFlow: React.FC = () => {
                 throw new Error(`KYC update failed: ${kycError.message}`);
             }
 
-            console.log('KYC data saved');
-
-            // 5. FINAL STEP: Change status to 'submitted' to trigger backend webhook
             const { error: statusError } = await supabase
                 .from('merchant_profiles')
                 .update({
@@ -522,8 +444,6 @@ const EnhancedOnboardingFlow: React.FC = () => {
             if (statusError) {
                 throw new Error(`Status update failed: ${statusError.message}`);
             }
-
-            console.log('Status changed to submitted - backend webhook triggered');
 
             setShowSuccessPopup(true);
 
@@ -542,7 +462,96 @@ const EnhancedOnboardingFlow: React.FC = () => {
         } finally {
             setIsSubmitting(false);
         }
-    };
+    }, [onboardingData, user?.id, toast]);
+
+    const isStepCompleted = React.useCallback((stepId: string): boolean => {
+        switch (stepId) {
+            case 'welcome': return true;
+            case 'registration': return Boolean(onboardingData.fullName && onboardingData.businessName && onboardingData.panNumber);
+            case 'kyc': return onboardingData.kycData.isVideoCompleted;
+            case 'bank-details': return Boolean(onboardingData.bankDetails.accountNumber && onboardingData.bankDetails.ifscCode);
+            case 'products': return Boolean(onboardingData.selectedProducts && onboardingData.selectedProducts.length > 0);
+            case 'review': return onboardingData.agreementAccepted;
+            default: return false;
+        }
+    }, [onboardingData]);
+
+    // ✅ useMemo for stepProps
+    const stepProps: BaseStepProps = React.useMemo(() => ({
+        data: onboardingData,
+        onDataChange: handleDataChange,
+        onNext: handleNextStep,
+        onPrevious: prevStep,
+        onPrev: prevStep,
+        onGoToStep: handleGoToStep,
+        onSubmit: handleFinalSubmit,
+        currentStep: currentStep,
+        merchantProfile: merchantProfile,
+        isSubmitting: isSubmitting,
+    }), [onboardingData, handleDataChange, handleNextStep, prevStep, handleGoToStep, handleFinalSubmit, currentStep, merchantProfile, isSubmitting]);
+
+    // ✅ ALL useEffects HERE
+    useEffect(() => {
+        if (merchantProfile) {
+            console.log('Populating data from merchantProfile:', merchantProfile);
+            setOnboardingData(prev => ({
+                ...prev,
+                fullName: merchantProfile.full_name || '',
+                mobileNumber: merchantProfile.mobile_number || '',
+                email: merchantProfile.email || '',
+                panNumber: merchantProfile.pan_number || '',
+                aadhaarNumber: merchantProfile.aadhaar_number || '',
+                businessName: merchantProfile.business_name || '',
+                gstNumber: merchantProfile.gst_number || '',
+            }));
+        }
+    }, [merchantProfile]);
+
+    useEffect(() => {
+        setSavedProgress({
+            currentStep,
+            completedAt: currentStep === 'dashboard' ? new Date().toISOString() : null,
+            lastUpdated: new Date().toISOString(),
+        });
+    }, [currentStep, setSavedProgress]);
+
+    useEffect(() => {
+        if (!merchantProfile || stepRestored || profileLoading) return;
+
+        console.log('Restoring step based on profile status:', merchantProfile.onboarding_status);
+
+        const status = merchantProfile.onboarding_status;
+
+        if (status === 'approved' || status === 'verified') {
+            goToStep('dashboard');
+        } else if (status === 'submitted' || status === 'validating' || status === 'pending_bank_approval') {
+            goToStep('dashboard');
+        } else if (status === 'validation_failed' || status === 'rejected' || status === 'bank_rejected') {
+            goToStep('review');
+        } else {
+            const hasProducts = Boolean(onboardingData.selectedProducts && onboardingData.selectedProducts.length > 0);
+            const hasPersonalInfo = Boolean(
+                merchantProfile.pan_number &&
+                merchantProfile.aadhaar_number &&
+                merchantProfile.business_name
+            );
+            const hasKYC = Boolean(kycData?.kyc_status === 'verified' || documents.length > 0);
+            const hasBankDetails = Boolean(bankDetails?.account_number);
+
+            if (hasBankDetails && hasKYC && hasPersonalInfo && hasProducts) {
+                goToStep('review');
+            } else if (hasKYC && hasPersonalInfo && hasProducts) {
+                goToStep('bank-details');
+            } else if (hasPersonalInfo && hasProducts) {
+                goToStep('kyc');
+            } else if (hasProducts) {
+                goToStep('registration');
+            } else {
+                goToStep('welcome');
+            }
+        }
+        setStepRestored(true);
+    }, [merchantProfile, bankDetails, documents, kycData, stepRestored, profileLoading, goToStep, onboardingData.selectedProducts]);
 
     useEffect(() => {
         if (!user?.id || !merchantProfile?.id) return;
@@ -575,6 +584,7 @@ const EnhancedOnboardingFlow: React.FC = () => {
         };
     }, [user?.id, merchantProfile?.id, toast]);
 
+    // ✅ NOW early returns can happen
     if (profileLoading) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary/5 to-accent/5">
@@ -597,39 +607,6 @@ const EnhancedOnboardingFlow: React.FC = () => {
 
     const currentStepInfo = ONBOARDING_STEPS.find(step => step.id === currentStep);
     const CurrentStepComponent = currentStepInfo?.component || WelcomeScreen;
-
-    const isStepCompleted = (stepId: string): boolean => {
-        switch (stepId) {
-            case 'welcome': return true;
-            case 'registration': return Boolean(onboardingData.fullName && onboardingData.businessName && onboardingData.panNumber);
-            case 'kyc': return onboardingData.kycData.isVideoCompleted;
-            case 'bank-details': return Boolean(onboardingData.bankDetails.accountNumber && onboardingData.bankDetails.ifscCode);
-            case 'review': return onboardingData.agreementAccepted;
-            default: return false;
-        }
-    };
-
-    const handleGoToStep = (stepId: string) => {
-        const stepExists = ONBOARDING_STEPS.find(step => step.id === stepId);
-        if (stepExists) {
-            goToStep(stepId as OnboardingStep);
-        } else {
-            console.warn(`Step "${stepId}" does not exist`);
-        }
-    };
-
-    const stepProps: BaseStepProps = {
-        data: onboardingData,
-        onDataChange: handleDataChange,
-        onNext: handleNextStep,
-        onPrevious: prevStep,
-        onPrev: prevStep,
-        onGoToStep: handleGoToStep,
-        onSubmit: handleFinalSubmit,
-        currentStep: currentStep,
-        merchantProfile: merchantProfile,
-        isSubmitting: isSubmitting,
-    };
 
     return (
         <div className="min-h-screen bg-gradient-to-br from-primary/5 to-accent/5">

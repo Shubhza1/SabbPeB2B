@@ -23,11 +23,12 @@ interface MerchantData {
 
 interface StatsData {
     total_merchants: number;
-    pending_merchants: number;
-    approved_merchants: number;
-    rejected_merchants: number;
-    total_invitations: number;
-    pending_invitations: number;
+    pending_count: number;      // Changed from pending_merchants
+    approved_count: number;     // Changed from approved_merchants
+    rejected_count: number;     // Changed from rejected_merchants
+    verified_count: number;     // Added this field
+    company_name?: string;      // Added this field
+    distributor_id?: string;    // Added this field
 }
 
 export default function DistributorDashboard() {
@@ -249,7 +250,7 @@ export default function DistributorDashboard() {
                         <Clock className="h-4 w-4 text-yellow-500" />
                     </CardHeader>
                     <CardContent>
-                        <div className="text-2xl font-bold">{stats?.pending_merchants || 0}</div>
+                        <div className="text-2xl font-bold">{stats?.pending_count || 0}</div> {/* Changed */}
                     </CardContent>
                 </Card>
 
@@ -259,7 +260,7 @@ export default function DistributorDashboard() {
                         <CheckCircle className="h-4 w-4 text-green-500" />
                     </CardHeader>
                     <CardContent>
-                        <div className="text-2xl font-bold">{stats?.approved_merchants || 0}</div>
+                        <div className="text-2xl font-bold">{stats?.approved_count || 0}</div> {/* Changed */}
                     </CardContent>
                 </Card>
 
@@ -269,33 +270,9 @@ export default function DistributorDashboard() {
                         <XCircle className="h-4 w-4 text-red-500" />
                     </CardHeader>
                     <CardContent>
-                        <div className="text-2xl font-bold">{stats?.rejected_merchants || 0}</div>
+                        <div className="text-2xl font-bold">{stats?.rejected_count || 0}</div> {/* Changed */}
                     </CardContent>
                 </Card>
-            </div>
-
-            {/* Search and Filter */}
-            <div className="flex gap-4 mb-6">
-                <div className="relative flex-1">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input
-                        placeholder="Search merchants..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="pl-10"
-                    />
-                </div>
-                <select
-                    value={filterStatus}
-                    onChange={(e) => setFilterStatus(e.target.value)}
-                    className="px-4 py-2 border rounded-md"
-                >
-                    <option value="all">All Status</option>
-                    <option value="pending">Pending</option>
-                    <option value="submitted">Submitted</option>
-                    <option value="approved">Approved</option>
-                    <option value="rejected">Rejected</option>
-                </select>
             </div>
 
             {/* Merchants List */}

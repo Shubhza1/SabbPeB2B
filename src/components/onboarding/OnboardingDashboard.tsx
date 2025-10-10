@@ -2,6 +2,7 @@
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { UPIQRCode } from '@/components/onboarding/UPIQRCode';
 import {
     CheckCircle,
     Clock,
@@ -26,6 +27,8 @@ export const OnboardingDashboard: React.FC = () => {
     useEffect(() => {
         console.log('🔍 Dashboard Status Check:', {
             status: merchantProfile?.onboarding_status,
+            upi_vpa: merchantProfile?.upi_vpa,
+            upi_qr_string: merchantProfile?.upi_qr_string,
             fullProfile: merchantProfile
         });
     }, [merchantProfile]);
@@ -47,8 +50,8 @@ export const OnboardingDashboard: React.FC = () => {
                     color: 'bg-blue-500',
                     badgeVariant: 'default' as const,
                     title: 'Documents Verified',
-                    description: 'Your documents have been verified. Awaiting admin approval for account activation.',
-                    timeframe: 'Admin review in progress'
+                    description: 'Your documents have been verified. Awaiting approval for account activation.',
+                    timeframe: 'Review in progress'
                 };
             case 'approved':
                 return {
@@ -56,7 +59,7 @@ export const OnboardingDashboard: React.FC = () => {
                     color: 'bg-green-500',
                     badgeVariant: 'default' as const,
                     title: 'Account Approved!',
-                    description: 'Congratulations! Your merchant account has been approved by admin.',
+                    description: 'Congratulations! Your merchant account has been approved.',
                     timeframe: 'You can now start accepting payments'
                 };
             case 'rejected':
@@ -94,7 +97,7 @@ export const OnboardingDashboard: React.FC = () => {
         },
         {
             name: 'Bank Verification',
-            status: 'pending'
+            status: kycStatus === 'approved' ? 'completed' : 'pending'
         },
         {
             name: 'Final Review',
@@ -124,6 +127,7 @@ export const OnboardingDashboard: React.FC = () => {
                         Back to Home
                     </Button>
                 </div>
+
                 {/* Header */}
                 <div className="text-center mb-8">
                     <Logo size="lg" className="mb-4" />
@@ -189,8 +193,8 @@ export const OnboardingDashboard: React.FC = () => {
                                         {verificationSteps.map((step, index) => (
                                             <div key={index} className="flex items-center gap-3">
                                                 <div className={`w-6 h-6 rounded-full flex items-center justify-center ${step.status === 'completed'
-                                                        ? 'bg-primary text-white'
-                                                        : 'bg-muted text-muted-foreground'
+                                                    ? 'bg-primary text-white'
+                                                    : 'bg-muted text-muted-foreground'
                                                     }`}>
                                                     {step.status === 'completed' ? (
                                                         <CheckCircle className="h-4 w-4" />
@@ -222,8 +226,17 @@ export const OnboardingDashboard: React.FC = () => {
                         </Card>
                     </div>
 
-                    {/* Sidebar */}
+                    {/* Sidebar - Right Column */}
                     <div className="space-y-6">
+                        {/* UPI QR Code - Top Right when approved */}
+                        {kycStatus === 'approved' && merchantProfile?.upi_qr_string && merchantProfile?.upi_vpa && (
+                            <UPIQRCode
+                                upiString={merchantProfile.upi_qr_string}
+                                vpa={merchantProfile.upi_vpa}
+                                merchantName={merchantProfile.business_name || 'Merchant'}
+                            />
+                        )}
+
                         {/* Quick Actions */}
                         <Card>
                             <CardHeader>

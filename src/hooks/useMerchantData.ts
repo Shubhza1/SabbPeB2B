@@ -17,6 +17,8 @@ export interface MerchantProfile {
     gst_number?: string;
     entity_type?: string | null;
     onboarding_status: 'approved' | 'verified' | 'submitted' | 'validating' | 'pending_bank_approval' | 'validation_failed' | 'bank_rejected' | 'rejected'| 'in_progress'| 'pending';
+    upi_vpa?: string | null;           
+    upi_qr_string?: string | null; 
     created_at: string;
     updated_at: string;
 }

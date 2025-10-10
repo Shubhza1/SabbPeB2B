@@ -1,5 +1,4 @@
 ﻿// backend/src/types/bank.ts
-
 export interface BankApiRequest {
     merchantId: string;
     businessName: string;
@@ -8,6 +7,8 @@ export interface BankApiRequest {
     taxId: string;
     email: string;
     phone: string;
+    upiVpa: string;           // ✅ Add this
+    upiQrString: string;      // ✅ Add this
     address: {
         line1: string;
         line2?: string;
@@ -46,10 +47,9 @@ export interface BankWebhookPayload {
     status: BankDecisionStatus;
     decision: BankDecision;
     processedAt: string;
-    metadata?: Record<string, string | number | boolean | null>; // ✅ Fixed: No more `any`
+    metadata?: Record<string, string | number | boolean | null>;
 }
 
-// ✅ New: Type for bank API errors
 export interface BankApiError {
     code: string;
     message: string;

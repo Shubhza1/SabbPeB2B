@@ -20,7 +20,6 @@ export class BankApiService {
         this.apiKey = process.env.BANK_API_KEY || 'test-key';
         this.timeout = 30000; // 30 seconds
 
-        // DEBUG LOG
         console.log('🔧 BankApiService initialized:');
         console.log('   BANK_API_URL from process.env:', process.env.BANK_API_URL);
         console.log('   Using apiUrl:', this.apiUrl);
@@ -28,23 +27,25 @@ export class BankApiService {
     }
 
     /**
-     * Submit merchant application to bank
+     * Submit merchant application to bank with UPI credentials
      */
     async submitMerchantApplication(
-        merchant: MerchantProfile
+        merchant: MerchantProfile,
+        upiVpa: string,
+        upiQrString: string
     ): Promise<BankApiResponse> {
         const startTime = Date.now();
 
         try {
-            const request: BankApiRequest = this.buildBankRequest(merchant);
+            const request: BankApiRequest = this.buildBankRequest(merchant, upiVpa, upiQrString);
 
             logger.info('Submitting merchant to bank API', {
                 merchantId: merchant.id,
                 businessName: merchant.businessName,
+                upiVpa,
                 apiUrl: this.apiUrl
             });
 
-            // DEBUG: Show exactly what we're calling
             const fullUrl = `${this.apiUrl}/merchant-applications`;
             console.log('\n🔍 DEBUG: About to call Bank API');
             console.log('🔍 Full URL:', fullUrl);
@@ -57,6 +58,7 @@ export class BankApiService {
             console.log('🔍 Payload keys:', Object.keys(request));
             console.log('🔍 merchantId:', request.merchantId);
             console.log('🔍 businessName:', request.businessName);
+            console.log('🔍 upiVpa:', request.upiVpa);
 
             const response = await axios.post<BankApiResponse>(
                 fullUrl,
@@ -108,9 +110,13 @@ export class BankApiService {
     }
 
     /**
-     * Build bank API request from merchant profile
+     * Build bank API request from merchant profile with UPI data
      */
-    private buildBankRequest(merchant: MerchantProfile): BankApiRequest {
+    private buildBankRequest(
+        merchant: MerchantProfile,
+        upiVpa: string,
+        upiQrString: string
+    ): BankApiRequest {
         return {
             merchantId: merchant.id,
             businessName: merchant.businessName,
@@ -119,6 +125,8 @@ export class BankApiService {
             taxId: merchant.taxId,
             email: merchant.email,
             phone: merchant.phone,
+            upiVpa: upiVpa,
+            upiQrString: upiQrString,
             address: {
                 line1: merchant.addressLine1,
                 line2: merchant.addressLine2,
@@ -139,7 +147,6 @@ export class BankApiService {
      * Verify webhook payload signature
      */
     async verifyWebhook(payload: BankWebhookPayload): Promise<boolean> {
-        // Basic validation
         const isValid = !!(
             payload.applicationId &&
             payload.merchantId &&

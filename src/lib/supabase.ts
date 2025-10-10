@@ -1,7 +1,7 @@
 // src/lib/supabase.ts - Supabase Client Configuration
 
 import { createClient } from '@supabase/supabase-js';
-import { Database } from './database.types';
+import type { Database } from '@/integrations/supabase/types';
 
 // Your Supabase project credentials
 const supabaseUrl = 'https://grbbtgfvgwxtkgxtakug.supabase.co';

@@ -258,7 +258,36 @@ async function processSubmittedMerchant(merchant: MerchantProfile): Promise<void
             return;
         }
 
-        logger.info('Calling Bank API', { merchantId });
+        // ✅ GENERATE UPI CREDENTIALS BEFORE BANK API CALL
+        logger.info('Validation passed, generating UPI credentials', { merchantId });
+
+        const phone = merchant.mobile_number.replace(/\D/g, ''); // Remove non-digits
+        const upiVpa = `${phone}@sabbpe`;
+        const businessName = merchant.business_name || 'Merchant';
+        const upiQrString = `upi://pay?pa=${upiVpa}&pn=${encodeURIComponent(businessName)}&cu=INR`;
+
+        // Save UPI to database BEFORE bank submission
+        const { error: upiError } = await supabase
+            .from('merchant_profiles')
+            .update({
+                upi_vpa: upiVpa,
+                upi_qr_string: upiQrString,
+                updated_at: new Date().toISOString()
+            })
+            .eq('id', merchantId);
+
+        if (upiError) {
+            logger.error('Failed to save UPI credentials', upiError);
+            await updateMerchantStatus(merchantId, mapInternalStatusToSupabase('validation_failed'), {
+                rejection_reason: `UPI generation failed: ${upiError.message}`
+            });
+            return;
+        }
+
+        logger.info('UPI credentials generated and saved', { merchantId, upiVpa });
+
+        // ✅ NOW CALL BANK API WITH UPI DATA
+        logger.info('Calling Bank API with UPI credentials', { merchantId, upiVpa });
 
         const bankProfile = {
             id: merchant.id,
@@ -287,17 +316,27 @@ async function processSubmittedMerchant(merchant: MerchantProfile): Promise<void
             updatedAt: new Date().toISOString()
         };
 
-        const bankResponse = await bankApiService.submitMerchantApplication(bankProfile);
+        const bankResponse = await bankApiService.submitMerchantApplication(
+            bankProfile,
+            upiVpa,
+            upiQrString
+        );
 
         await updateMerchantStatus(merchantId, mapInternalStatusToSupabase('pending_bank_approval'), {
             bank_application_id: bankResponse.applicationId,
             bank_response: {
                 applicationId: bankResponse.applicationId,
-                estimatedProcessingTime: bankResponse.estimatedProcessingTime || 'Unknown'
+                estimatedProcessingTime: bankResponse.estimatedProcessingTime || 'Unknown',
+                upiVpa,
+                upiQrString
             }
         });
 
-        logger.info('Bank API submission successful', { merchantId, applicationId: bankResponse.applicationId });
+        logger.info('Bank API submission successful', {
+            merchantId,
+            applicationId: bankResponse.applicationId,
+            upiVpa
+        });
 
     } catch (error) {
         logger.error('Error processing merchant', error instanceof Error ? error : undefined);
@@ -326,11 +365,12 @@ router.post('/merchant-webhook', async (req: Request, res: Response, next: NextF
             payload.record.onboarding_status === 'submitted' &&
             payload.old_record?.onboarding_status !== 'submitted'
         ) {
+            console.log('✅ Condition matched! Processing merchant...');
             processSubmittedMerchant(payload.record).catch(err => logger.error('Error processing merchant', err));
             res.json({ success: true, message: 'Processing started' });
             return;
         }
-
+        console.log('❌ Condition NOT matched - no processing');
         res.json({ success: true, message: 'No action needed' });
     } catch (error) {
         next(error);

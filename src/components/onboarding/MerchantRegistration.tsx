@@ -1,5 +1,6 @@
-﻿// components/onboarding/MerchantRegistration.tsx - COMPLETE CODE
+﻿// JavaScript source code
 import React, { useState, useCallback } from 'react';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
+
 import {
     Upload,
     FileText,
@@ -20,6 +22,7 @@ import {
     AlertTriangle,
     Settings
 } from 'lucide-react';
+
 import { supabase } from '@/lib/supabase';
 
 interface ExtractedData {
@@ -45,11 +48,13 @@ interface DocumentUploadCardProps {
 
 interface AutoFillInputProps {
     label: string;
-    field: keyof FormData;
+    value: string;
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
     placeholder: string;
     type?: string;
     maxLength?: number;
     required?: boolean;
+    isAutoFilled: boolean;
 }
 
 interface FormData {
@@ -66,38 +71,8 @@ interface FormData {
 interface MerchantRegistrationProps {
     onNext?: () => void;
     onPrev?: () => void;
-    data?: {
-        fullName?: string;
-        panNumber?: string;
-        aadhaarNumber?: string;
-        mobileNumber?: string;
-        email?: string;
-        businessName?: string;
-        gstNumber?: string;
-        hasGST?: boolean;
-        documents?: {
-            panCard?: { file: File; path: string };
-            aadhaarCard?: { file: File; path: string };
-            businessProof?: { file: File; path: string };
-            cancelledCheque?: { file: File; path: string };
-        };
-    };
-    onDataChange?: (data: {
-        fullName?: string;
-        panNumber?: string;
-        aadhaarNumber?: string;
-        mobileNumber?: string;
-        email?: string;
-        businessName?: string;
-        gstNumber?: string;
-        hasGST?: boolean;
-        documents?: {
-            panCard?: { file: File; path: string };
-            aadhaarCard?: { file: File; path: string };
-            businessProof?: { file: File; path: string };
-            cancelledCheque?: { file: File; path: string };
-        };
-    }) => void;
+    data?: FormData;
+    onDataChange?: (data: FormData) => void;
 }
 
 interface DocumentState {
@@ -115,77 +90,101 @@ class RealOCRService {
     private apiKey = 'K88739396488957';
 
     private async preprocessImage(file: File): Promise<Blob> {
-        return new Promise((resolve, reject) => {
-            const canvas = document.createElement('canvas');
-            const ctx = canvas.getContext('2d');
-            const img = new Image();
+    return new Promise((resolve, reject) => {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const img = new Image();
 
-            if (!ctx) {
-                reject(new Error('Failed to get canvas context'));
-                return;
+        if (!ctx) {
+            reject(new Error('Failed to get canvas context'));
+            return;
+        }
+
+        img.onload = function () {
+            console.log(`Original image size: ${img.width}x${img.height}`);
+
+            // ✅ More aggressive size limits
+            let scaleFactor = 1;
+            const maxWidth = 1600;  // Reduced from 2048
+            const maxHeight = 1600;
+
+            if (img.width > maxWidth || img.height > maxHeight) {
+                const scaleX = maxWidth / img.width;
+                const scaleY = maxHeight / img.height;
+                scaleFactor = Math.min(scaleX, scaleY);
             }
 
-            img.onload = function () {
-                console.log(`Original image size: ${img.width}x${img.height}`);
+            canvas.width = Math.floor(img.width * scaleFactor);
+            canvas.height = Math.floor(img.height * scaleFactor);
 
-                let scaleFactor = 1;
-                const maxWidth = 2048;
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-                if (img.width > maxWidth) {
-                    scaleFactor = maxWidth / img.width;
-                }
+            // Enhanced contrast
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const data = imageData.data;
 
-                canvas.width = img.width * scaleFactor;
-                canvas.height = img.height * scaleFactor;
+            for (let i = 0; i < data.length; i += 4) {
+                const r = data[i];
+                const g = data[i + 1];
+                const b = data[i + 2];
+                const gray = 0.299 * r + 0.587 * g + 0.114 * b;
 
-                ctx.imageSmoothingEnabled = true;
-                ctx.imageSmoothingQuality = 'high';
-                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                let enhanced = ((gray - 128) * 1.15) + 128;
+                enhanced += 5;
+                enhanced = Math.max(0, Math.min(255, enhanced));
 
-                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                const data = imageData.data;
+                data[i] = data[i + 1] = data[i + 2] = enhanced;
+            }
 
-                for (let i = 0; i < data.length; i += 4) {
-                    const r = data[i];
-                    const g = data[i + 1];
-                    const b = data[i + 2];
-                    const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+            ctx.putImageData(imageData, 0, 0);
 
-                    let enhanced = ((gray - 128) * 1.15) + 128;
-                    enhanced += 5;
-                    enhanced = Math.max(0, Math.min(255, enhanced));
+            console.log(`Resized to: ${canvas.width}x${canvas.height} (${scaleFactor.toFixed(2)}x)`);
 
-                    data[i] = data[i + 1] = data[i + 2] = enhanced;
-                }
-
-                ctx.putImageData(imageData, 0, 0);
-
-                console.log(`Resized to: ${canvas.width}x${canvas.height} (${scaleFactor.toFixed(2)}x)`);
-
+            // ✅ Iteratively reduce quality until under 1MB
+            const quality = 0.85;  // Start lower
+            const attemptCompression = (currentQuality: number) => {
                 canvas.toBlob((blob) => {
-                    if (blob) {
-                        console.log(`Final image size: ${(blob.size / 1024).toFixed(1)} KB`);
-                        resolve(blob);
-                    } else {
+                    if (!blob) {
                         reject(new Error('Failed to create image blob'));
+                        return;
                     }
-                }, 'image/jpeg', 0.6);
+
+                    const sizeKB = blob.size / 1024;
+                    console.log(`Compressed to ${sizeKB.toFixed(1)} KB at quality ${currentQuality}`);
+
+                    if (sizeKB > 950 && currentQuality > 0.3) {
+                        // Still too large, try lower quality
+                        attemptCompression(currentQuality - 0.1);
+                    } else if (sizeKB > 1024) {
+                        // Can't compress enough, reject
+                        reject(new Error(`Image too large: ${sizeKB.toFixed(1)} KB`));
+                    } else {
+                        // Success!
+                        console.log(`✅ Final size: ${sizeKB.toFixed(1)} KB`);
+                        resolve(blob);
+                    }
+                }, 'image/jpeg', currentQuality);  // ✅ Changed to JPEG
             };
 
-            img.onerror = () => reject(new Error('Failed to load image'));
+            attemptCompression(quality);
+        };
 
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                const result = e.target?.result;
-                if (typeof result === 'string') {
-                    img.src = result;
-                } else {
-                    reject(new Error('Failed to read file'));
-                }
-            };
-            reader.readAsDataURL(file);
-        });
-    }
+        img.onerror = () => reject(new Error('Failed to load image'));
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const result = e.target?.result;
+            if (typeof result === 'string') {
+                img.src = result;
+            } else {
+                reject(new Error('Failed to read file'));
+            }
+        };
+        reader.readAsDataURL(file);
+    });
+}
 
     private detectDocumentType(text: string): 'pan_card' | 'aadhaar_card' | 'unknown' {
         const cleanText = text.toUpperCase().replace(/[^A-Z0-9\s]/g, ' ');
@@ -392,6 +391,40 @@ class RealOCRService {
 
 const ocrService = new RealOCRService();
 
+// ✅ AutoFillInput Component OUTSIDE MerchantRegistration
+const AutoFillInput: React.FC<AutoFillInputProps> = ({
+    label,
+    value,
+    onChange,
+    placeholder,
+    type = "text",
+    maxLength,
+    required = false,
+    isAutoFilled
+}) => {
+    return (
+        <div>
+            <Label className="flex items-center gap-2 mb-2">
+                {label} {required && <span className="text-red-500">*</span>}
+                {isAutoFilled && (
+                    <span className="flex items-center gap-1 text-xs text-green-600 bg-green-50 px-2 py-1 rounded">
+                        <Sparkles className="h-3 w-3" />
+                        Auto-filled
+                    </span>
+                )}
+            </Label>
+            <Input
+                type={type}
+                value={value}
+                onChange={onChange}
+                placeholder={placeholder}
+                maxLength={maxLength}
+                className={isAutoFilled ? 'border-green-300 bg-green-50' : ''}
+            />
+        </div>
+    );
+};
+
 const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
     onNext,
     onPrev,
@@ -399,7 +432,7 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
     onDataChange
 }) => {
     const { toast } = useToast();
-
+    const { user } = useAuth(); 
     const [formData, setFormData] = useState<FormData>({
         fullName: data?.fullName || '',
         panNumber: data?.panNumber || '',
@@ -429,35 +462,32 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
     const [bankStatement, setBankStatement] = useState<File | null>(null);
     const [autoFilledFields, setAutoFilledFields] = useState<Set<string>>(new Set());
 
-    // Upload to Supabase
-    const uploadToSupabase = async (file: File, folder: string): Promise<string> => {
-        const {
-            data: { user },
-            error: userError,
-        } = await supabase.auth.getUser();
-        if (userError || !user) {
-            throw new Error("User not authenticated");
-        }
-        const safePhone = user?.phone
-            ? user.phone.replace(/\D/g, "")
-            : "unknown";
-        const userId = user.id;
-        const fileName = `${Date.now()}_${file.name}`;
-        const filePath = `${userId}_${safePhone}/${folder}/${fileName}`;
+    const uploadToSupabase = async (file: File, documentType: string): Promise<string> => {
+    if (!user?.id) {
+        throw new Error('User not authenticated');
+    }
 
-        const { data: uploadData, error } = await supabase.storage
-            .from('merchant-documents')
-            .upload(filePath, file);
+    const fileExt = file.name.split('.').pop();
+    const fileName = `${documentType}_${Date.now()}.${fileExt}`;
+    
+    // ✅ CRITICAL: Path must start with user ID
+    const filePath = `${user.id}/${documentType}_${Date.now()}.${file.name.split('.').pop()}`;
 
-        if (error) {
-            console.error('Supabase upload error:', error);
-            throw new Error('Failed to upload to storage');
-        }
+    const { data, error } = await supabase.storage
+        .from('merchant-documents')
+        .upload(filePath, file, {
+            cacheControl: '3600',
+            upsert: true
+        });
 
-        return filePath;
-    };
+    if (error) {
+        console.error('Supabase upload error:', error);
+        throw error;
+    }
 
-    // Apply OCR results to form
+    return filePath;
+};
+
     const applyOCRResults = useCallback((result: ExtractedData, docType: 'pan' | 'aadhaar') => {
         const updates: Partial<FormData> = {};
         const newAutoFilled = new Set(autoFilledFields);
@@ -478,19 +508,15 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
         }
 
         if (Object.keys(updates).length > 0) {
-            setFormData(prevFormData => {
-                const newData = { ...prevFormData, ...updates };
-                // Delay parent update to avoid setState during render
-                setTimeout(() => {
-                    onDataChange?.({ ...data, ...newData });
-                }, 0);
+            setFormData(prev => {
+                const newData = { ...prev, ...updates };
+                onDataChange?.(newData);
                 return newData;
             });
             setAutoFilledFields(newAutoFilled);
         }
-    }, [formData.fullName, autoFilledFields, data, onDataChange]);
+    }, [formData.fullName, onDataChange, autoFilledFields]);
 
-    // Handle PAN upload and OCR
     const handlePanUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (!file) return;
@@ -509,6 +535,7 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
 
         try {
             const results = await Promise.allSettled([uploadPromise, ocrPromise]);
+
             const uploadResult = results[0];
             const ocrResult = results[1];
 
@@ -521,14 +548,12 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
 
             if (uploadResult.status === 'fulfilled') {
                 finalState.uploadPath = uploadResult.value;
-
-                onDataChange?.({
-                    ...data,
-                    documents: {
-                        ...data?.documents,
-                        panCard: { file, path: uploadResult.value }
-                    }
-                });
+                 onDataChange?.({
+        documents: {
+            panCard: { file, path: uploadResult.value }
+        }
+    });
+                console.log('PAN card uploaded to:', uploadResult.value);
             } else {
                 finalState.uploadError = 'Upload failed';
                 console.error('Upload failed:', uploadResult.reason);
@@ -585,9 +610,8 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 description: "An unexpected error occurred. Please try again.",
             });
         }
-    }, [applyOCRResults, toast, data, onDataChange]);
+    }, [applyOCRResults, toast]);
 
-    // Handle Aadhaar upload and OCR
     const handleAadhaarUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (!file) return;
@@ -606,6 +630,7 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
 
         try {
             const results = await Promise.allSettled([uploadPromise, ocrPromise]);
+
             const uploadResult = results[0];
             const ocrResult = results[1];
 
@@ -618,14 +643,12 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
 
             if (uploadResult.status === 'fulfilled') {
                 finalState.uploadPath = uploadResult.value;
-
+                console.log('Aadhaar card uploaded to:', uploadResult.value);
                 onDataChange?.({
-                    ...data,
-                    documents: {
-                        ...data?.documents,
-                        aadhaarCard: { file, path: uploadResult.value }
-                    }
-                });
+        documents: {
+            aadhaarCard: { file, path: uploadResult.value }
+        }
+    });
             } else {
                 finalState.uploadError = 'Upload failed';
                 console.error('Upload failed:', uploadResult.reason);
@@ -682,9 +705,8 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 description: "An unexpected error occurred. Please try again.",
             });
         }
-    }, [applyOCRResults, toast, data, onDataChange]);
+    }, [applyOCRResults, toast]);
 
-    // Handle other document uploads
     const handleDocUpload = useCallback((docType: 'business' | 'bank') => async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (!file) return;
@@ -694,19 +716,21 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
             const uploadPath = await uploadToSupabase(file, folder);
             console.log(`${docType} document uploaded to:`, uploadPath);
 
-            const docKey = docType === 'business' ? 'businessProof' : 'bankStatement';
-            onDataChange?.({
-                ...data,
-                documents: {
-                    ...data?.documents,
-                    [docKey]: { file, path: uploadPath }
-                }
-            });
-
             if (docType === 'business') {
                 setBusinessProof(file);
+                onDataChange?.({
+        documents: {
+            businessProof: { file, path: uploadPath }
+        }
+    });
             } else {
                 setBankStatement(file);
+                onDataChange?.({
+        documents: {
+            cancelledCheque: { file, path: uploadPath }  // Assuming bank statement is cancelled cheque
+        }
+    });
+
             }
 
             toast({
@@ -721,28 +745,30 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 description: "Failed to upload document",
             });
         }
-    }, [toast, data, onDataChange]);
+    }, [toast]);
 
-    // Handle form input changes
     const handleInputChange = useCallback((field: keyof FormData) => (event: React.ChangeEvent<HTMLInputElement>) => {
-        const newData = { ...formData, [field]: event.target.value };
-        setFormData(newData);
-        onDataChange?.({ ...data, ...newData });
+        const value = event.target.value;
+
+        setFormData(prev => {
+            const newData = { ...prev, [field]: value };
+            onDataChange?.(newData);
+            return newData;
+        });
+
         setAutoFilledFields(prev => {
             const updated = new Set(prev);
             updated.delete(field);
             return updated;
         });
-    }, [formData, onDataChange, data]);
+    }, [onDataChange]);
 
-    // Handle GST toggle
     const handleGSTToggle = useCallback((checked: boolean) => {
         const newData = { ...formData, hasGST: checked, gstNumber: checked ? formData.gstNumber : '' };
         setFormData(newData);
-        onDataChange?.({ ...data, ...newData, hasGST: checked });
-    }, [formData, onDataChange, data]);
+        onDataChange?.(newData);
+    }, [formData, onDataChange]);
 
-    // Document upload component
     const DocumentUploadCard = ({
         title,
         icon: Icon,
@@ -827,7 +853,8 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                                 <RefreshCw className="h-8 w-8 text-blue-500 animate-spin mb-2" />
                             ) : uploadStatus === 'success' ? (
                                 <CheckCircle className="h-8 w-8 text-green-500 mb-2" />
-                            ) : (uploadStatus === 'failed' || ocrError) ? (<AlertTriangle className="h-8 w-8 text-red-500 mb-2" />
+                            ) : (uploadStatus === 'failed' || ocrError) ? (
+                                <AlertTriangle className="h-8 w-8 text-red-500 mb-2" />
                             ) : (
                                 <Upload className="h-8 w-8 text-gray-400 mb-2" />
                             )}
@@ -869,35 +896,6 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
         );
     };
 
-    // Auto-filled input component
-    const AutoFillInput = ({ label, field, placeholder, type = "text", maxLength, required = false }: AutoFillInputProps) => {
-        const isAutoFilled = autoFilledFields.has(field);
-        const fieldValue = formData[field];
-        const inputValue = typeof fieldValue === 'boolean' ? fieldValue.toString() : fieldValue;
-
-        return (
-            <div>
-                <Label className="flex items-center gap-2 mb-2">
-                    {label} {required && <span className="text-red-500">*</span>}
-                    {isAutoFilled && (
-                        <span className="flex items-center gap-1 text-xs text-green-600 bg-green-50 px-2 py-1 rounded">
-                            <Sparkles className="h-3 w-3" />
-                            Auto-filled
-                        </span>
-                    )}
-                </Label>
-                <Input
-                    type={type}
-                    value={inputValue}
-                    onChange={handleInputChange(field)}
-                    placeholder={placeholder}
-                    maxLength={maxLength}
-                    className={isAutoFilled ? 'border-green-300 bg-green-50' : ''}
-                />
-            </div>
-        );
-    };
-
     return (
         <div className="max-w-7xl mx-auto p-6 space-y-8">
             <div className="text-center">
@@ -905,7 +903,6 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 <p className="text-gray-600">Upload your documents for automatic data extraction</p>
             </div>
 
-            {/* GST Toggle */}
             <Card className="bg-blue-50 border-blue-200">
                 <CardContent className="p-4">
                     <div className="flex items-center justify-between">
@@ -932,7 +929,6 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 </CardContent>
             </Card>
 
-            {/* Document Uploads */}
             <div className="space-y-4">
                 <h2 className="text-xl font-semibold text-gray-800 flex items-center gap-2">
                     <Camera className="h-5 w-5 text-primary" />
@@ -967,7 +963,6 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 </div>
             </div>
 
-            {/* Form Fields */}
             <div className="space-y-4">
                 <h2 className="text-xl font-semibold text-gray-800 flex items-center gap-2">
                     <User className="h-5 w-5 text-primary" />
@@ -977,65 +972,76 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
                     <AutoFillInput
                         label="Full Name"
-                        field="fullName"
+                        value={formData.fullName}
+                        onChange={handleInputChange('fullName')}
                         placeholder="Enter your full name"
                         required={true}
+                        isAutoFilled={autoFilledFields.has('fullName')}
                     />
 
                     <AutoFillInput
                         label="PAN Number"
-                        field="panNumber"
+                        value={formData.panNumber}
+                        onChange={handleInputChange('panNumber')}
                         placeholder="ABCDE1234F"
                         maxLength={10}
                         required={true}
+                        isAutoFilled={autoFilledFields.has('panNumber')}
                     />
 
                     <AutoFillInput
                         label="Aadhaar Number"
-                        field="aadhaarNumber"
+                        value={formData.aadhaarNumber}
+                        onChange={handleInputChange('aadhaarNumber')}
                         placeholder="1234 5678 9012"
                         maxLength={14}
                         required={true}
+                        isAutoFilled={autoFilledFields.has('aadhaarNumber')}
                     />
 
                     <AutoFillInput
                         label="Mobile Number"
-                        field="mobileNumber"
+                        value={formData.mobileNumber}
+                        onChange={handleInputChange('mobileNumber')}
                         placeholder="+91 9876543210"
                         maxLength={10}
                         required={true}
+                        isAutoFilled={autoFilledFields.has('mobileNumber')}
                     />
 
                     <AutoFillInput
                         label="Email Address"
-                        field="email"
+                        value={formData.email}
+                        onChange={handleInputChange('email')}
                         type="email"
                         placeholder="merchant@example.com"
                         required={true}
+                        isAutoFilled={autoFilledFields.has('email')}
                     />
 
                     <AutoFillInput
                         label="Business Name"
-                        field="businessName"
+                        value={formData.businessName}
+                        onChange={handleInputChange('businessName')}
                         placeholder="Enter business name"
                         required={true}
+                        isAutoFilled={autoFilledFields.has('businessName')}
                     />
 
                     {formData.hasGST && (
-                        <div>
-                            <AutoFillInput
-                                label="GST Number"
-                                field="gstNumber"
-                                placeholder="22AAAAA0000A1Z5"
-                                maxLength={15}
-                                required={true}
-                            />
-                        </div>
+                        <AutoFillInput
+                            label="GST Number"
+                            value={formData.gstNumber}
+                            onChange={handleInputChange('gstNumber')}
+                            placeholder="22AAAAA0000A1Z5"
+                            maxLength={15}
+                            required={true}
+                            isAutoFilled={autoFilledFields.has('gstNumber')}
+                        />
                     )}
                 </div>
             </div>
 
-            {/* Supporting Documents */}
             <div className="space-y-4">
                 <h2 className="text-xl font-semibold text-gray-800 flex items-center gap-2">
                     <FileText className="h-5 w-5 text-primary" />
@@ -1064,7 +1070,6 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 </div>
             </div>
 
-            {/* Processing Status Messages */}
             {(panDocument.ocrStatus === 'processing' || aadhaarDocument.ocrStatus === 'processing') && (
                 <Card className="bg-blue-50 border-blue-200">
                     <CardContent className="p-4">
@@ -1081,7 +1086,6 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 </Card>
             )}
 
-            {/* Success Message */}
             {(autoFilledFields.size > 0) && panDocument.ocrStatus !== 'processing' && aadhaarDocument.ocrStatus !== 'processing' && (
                 <Card className="bg-green-50 border-green-200">
                     <CardContent className="p-4">
@@ -1098,7 +1102,23 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 </Card>
             )}
 
-            {/* Navigation Buttons */}
+            <Card className="bg-gray-50">
+                <CardContent className="p-4">
+                    <h4 className="font-semibold text-gray-800 mb-2 flex items-center gap-2">
+                        <Sparkles className="h-4 w-4 text-primary" />
+                        Tips for Better OCR Results
+                    </h4>
+                    <ul className="text-sm text-gray-600 space-y-1">
+                        <li>• Clear photos: Ensure good lighting and avoid shadows</li>
+                        <li>• Flat documents: Keep documents flat without wrinkles or folds</li>
+                        <li>• High resolution: Use high-quality images when possible</li>
+                        <li>• Crop properly: Make sure the entire document is visible</li>
+                        <li>• File size: Images are automatically resized to under 2MB for processing</li>
+                        <li>• Storage: All documents are securely uploaded to Supabase storage immediately</li>
+                    </ul>
+                </CardContent>
+            </Card>
+
             <div className="flex justify-between pt-6">
                 <Button variant="outline" className="px-8" onClick={onPrev}>
                     Back
@@ -1116,8 +1136,7 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                         (formData.hasGST && !formData.gstNumber) ||
                         panDocument.uploadStatus !== 'success' ||
                         aadhaarDocument.uploadStatus !== 'success' ||
-                        !businessProof ||
-                        !bankStatement  // Changed from cancelledCheque
+                        !businessProof
                     }
                 >
                     Continue to KYC
@@ -1127,4 +1146,4 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
     );
 };
 
-export { MerchantRegistration };
+export default MerchantRegistration;

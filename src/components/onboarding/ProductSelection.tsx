@@ -18,23 +18,21 @@ import {
     Check
 } from 'lucide-react';
 
+type ProductType = 'upi_qr' | 'upi_qr_soundbox' | 'pos' | 'payment_gateway' | 'current_account';
+type SettlementType = 'same_day' | 'next_day';
+
 interface ProductSelectionProps {
     onNext: () => void;
     onPrev: () => void;
     data?: {
-        selectedProducts?: string[];
-        settlementType?: 'same_day' | 'next_day';
-        [key: string]: unknown;
+        selectedProducts?: ProductType[];
+        settlementType?: SettlementType;
     };
     onDataChange?: (data: {
-        selectedProducts?: string[];
-        settlementType?: 'same_day' | 'next_day';
-        [key: string]: unknown;
+        selectedProducts?: ProductType[];
+        settlementType?: SettlementType;
     }) => void;
 }
-
-type ProductType = 'upi_qr' | 'upi_qr_soundbox' | 'pos' | 'payment_gateway' | 'current_account';
-type SettlementType = 'same_day' | 'next_day';
 
 interface Product {
     id: ProductType;
@@ -82,6 +80,11 @@ const products: Product[] = [
     }
 ];
 
+// Type guard to validate ProductType
+const isValidProductType = (value: string): value is ProductType => {
+    return ['upi_qr', 'upi_qr_soundbox', 'pos', 'payment_gateway', 'current_account'].includes(value);
+};
+
 export const ProductSelection: React.FC<ProductSelectionProps> = ({
     onNext,
     onPrev,
@@ -91,20 +94,23 @@ export const ProductSelection: React.FC<ProductSelectionProps> = ({
     const { toast } = useToast();
     const { merchantProfile } = useMerchantData();
 
-    const [selectedProducts, setSelectedProducts] = useState < Set < ProductType >> (
-        new Set(data?.selectedProducts || [])
-    );
-    const [settlementType, setSettlementType] = useState < SettlementType > (
+    // Initialize with proper type validation
+    const [selectedProducts, setSelectedProducts] = useState<Set<ProductType>>(() => {
+        const validProducts = (data?.selectedProducts || []).filter(isValidProductType);
+        return new Set(validProducts);
+    });
+
+    const [settlementType, setSettlementType] = useState<SettlementType>(
         data?.settlementType || 'next_day'
     );
-    const [saveStatus, setSaveStatus] = useState < 'idle' | 'saving' | 'saved' > ('idle');
+    const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
 
     // Auto-save with debounce
     useEffect(() => {
         if (!merchantProfile || selectedProducts.size === 0) return;
 
-        const timeoutId = setTimeout(async () => {
-            await saveToDatabase();
+        const timeoutId = setTimeout(() => {
+            void saveToDatabase();
         }, 1000);
 
         return () => clearTimeout(timeoutId);
@@ -120,23 +126,25 @@ export const ProductSelection: React.FC<ProductSelectionProps> = ({
                 merchant_id: merchantProfile.id,
                 product_type: productType,
                 settlement_type: settlementType,
-                status: 'pending',
+                status: 'pending' as const,
                 created_at: new Date().toISOString(),
                 updated_at: new Date().toISOString()
             }));
 
             // Delete existing products
-            await supabase
+            const { error: deleteError } = await supabase
                 .from('merchant_products')
                 .delete()
                 .eq('merchant_id', merchantProfile.id);
 
+            if (deleteError) throw deleteError;
+
             // Insert new selections
-            const { error } = await supabase
+            const { error: insertError } = await supabase
                 .from('merchant_products')
                 .insert(productRecords);
 
-            if (error) throw error;
+            if (insertError) throw insertError;
 
             setSaveStatus('saved');
             setTimeout(() => setSaveStatus('idle'), 2000);
@@ -157,19 +165,18 @@ export const ProductSelection: React.FC<ProductSelectionProps> = ({
         setSelectedProducts(newSelected);
 
         onDataChange?.({
-            ...data,
             selectedProducts: Array.from(newSelected),
             settlementType
         });
     };
 
-    const handleSettlementChange = (value: SettlementType) => {
-        setSettlementType(value);
+    const handleSettlementChange = (value: string) => {
+        const newSettlement = value as SettlementType;
+        setSettlementType(newSettlement);
 
         onDataChange?.({
-            ...data,
             selectedProducts: Array.from(selectedProducts),
-            settlementType: value
+            settlementType: newSettlement
         });
     };
 
