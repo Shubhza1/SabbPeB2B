@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder 
+FROM node:20-alpine AS builder
 
 WORKDIR /app
 COPY package*.json ./
@@ -6,11 +6,7 @@ RUN npm install
 COPY . .
 RUN npm run build 
 
-# ----------------------------------------------------------------------
-# Stage 2: Serve the static files with NGINX
-# This MUST be the next logical step after the build is complete.
-# ----------------------------------------------------------------------
-FROM nginx:alpine # <--- Stage 2 START
+FROM nginx:alpine
 
 RUN apk add --no-cache gettext
 COPY default.conf.template /etc/nginx/conf.d/default.conf.template
