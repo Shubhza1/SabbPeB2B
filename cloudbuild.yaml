@@ -32,11 +32,12 @@ steps:
       '--image', 'gcr.io/$PROJECT_ID/backend-app:$COMMIT_SHA',
       '--region', 'asia-south1', 
       '--platform', 'managed',
-      # --- CRITICAL FLAGS FOR STATIC IP EGRESS ---
-      '--vpc-connector', 'uat-connector', # Connects to the VPC network
-      '--egress-settings', 'all',          # Routes all traffic through the static IP
-      '--allow-unauthenticated' # Allows unauthenticated access to the backend URL
-  ]
+      # FIX: The VPC Connector name must be the value of the flag
+      '--vpc-connector=uat-connector', 
+      # FIX: COMBINE FLAG and VALUE into a single string element
+      '--egress-settings=all',          
+      '--allow-unauthenticated' 
+       ]
 
 # 6. DEPLOY FRONTEND
 - name: 'gcr.io/cloud-builders/gcloud'
