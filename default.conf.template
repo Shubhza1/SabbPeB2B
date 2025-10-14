@@ -1,0 +1,17 @@
+server {
+    # NGINX must listen on the port specified by the Cloud Run PORT env var (defaulting to 8080)
+    listen ${PORT:-8080};
+    
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location / {
+        try_files $uri /index.html;
+    }
+
+    # Optional: Cache control headers for static assets
+    location ~* \.(js|css|png|jpg|jpeg|gif|ico)$ {
+        expires 1y;
+        log_not_found off;
+    }
+}
