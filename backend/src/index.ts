@@ -41,7 +41,11 @@ process.on('uncaughtException', (error: Error) => {
 
 // Middleware
 app.use(cors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+    origin: [
+        'http://localhost:3000',
+        'http://localhost:5173',
+        'https://sabbpe-frontend-988626072499.asia-south1.run.app'
+    ],
     credentials: true
 }));
 
