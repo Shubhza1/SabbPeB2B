@@ -1,5 +1,4 @@
-# Stage 1: Build the static frontend assets
-FROM node:20-alpine AS builder  # <--- Stage 1 START
+FROM node:20-alpine AS builder 
 
 WORKDIR /app
 COPY package*.json ./
