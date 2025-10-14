@@ -84,7 +84,7 @@ router.post(
             await validationService.validateMerchantProfile(merchant);
 
             // Update status to validating
-            const updated = await merchantService.updateStatus(merchantId, 'validating');
+            const updated = await merchantService.updateStatus(merchantId, 'validating',undefined);
 
             // Send notification
             await notificationService.notifyMerchantStatusChange(
@@ -131,7 +131,7 @@ router.post(
             }
 
             // Submit to bank API
-            const bankResponse = await bankApiService.submitMerchantApplication(merchant);
+            const bankResponse = await bankApiService.submitMerchantApplication(merchant,'etc','@ybl');
 
             // Update merchant with bank response
             const updated = await merchantService.updateStatus(
@@ -196,7 +196,7 @@ router.post(
 
             const updated = await merchantService.updateStatus(
                 merchantId,
-                'approved'
+                'approved',undefined
             );
 
             // Send notification

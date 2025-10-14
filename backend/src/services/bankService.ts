@@ -25,12 +25,13 @@ export class BankApiService {
      * Submit merchant application to bank
      */
     async submitMerchantApplication(
-        merchant: MerchantProfile
+        merchant: MerchantProfile,upiVpa: string,             // <--- NEW REQUIRED ARGUMENT
+    upiQrString: string 
     ): Promise<BankApiResponse> {
         const startTime = Date.now();
 
         try {
-            const request: BankApiRequest = this.buildBankRequest(merchant);
+            const request: BankApiRequest = this.buildBankRequest(merchant,upiVpa, upiQrString);
 
             logger.info('Submitting merchant to bank API', {
                 merchantId: merchant.id,
@@ -79,12 +80,15 @@ export class BankApiService {
     /**
      * Build bank API request from merchant profile
      */
-    private buildBankRequest(merchant: MerchantProfile): BankApiRequest {
+    private buildBankRequest(merchant: MerchantProfile,upiVpa: string, // <--- NEW REQUIRED ARGUMENT
+    upiQrString: string): BankApiRequest {
         return {
             merchantId: merchant.id,
             businessName: merchant.businessName,
             businessType: merchant.businessType,
             registrationNumber: merchant.registrationNumber,
+            upiVpa: upiVpa,       
+            upiQrString: upiQrString, 
             taxId: merchant.taxId,
             email: merchant.email,
             phone: merchant.phone,

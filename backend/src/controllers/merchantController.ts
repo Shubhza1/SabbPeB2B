@@ -72,7 +72,7 @@ export class MerchantController {
             // Update status to submitted
             const updated = await merchantService.updateStatus(
                 merchant.id,
-                'submitted'
+                'submitted', undefined
             );
 
             // Send notification to admin
@@ -204,7 +204,7 @@ export class MerchantController {
             // Update status to validating
             const updated = await merchantService.updateStatus(
                 merchantId,
-                'validating'
+                'validating',undefined
             );
 
             // Send notification
@@ -251,7 +251,9 @@ export class MerchantController {
             }
 
             // Submit to bank API
-            const bankResponse = await bankApiService.submitMerchantApplication(merchant);
+            const upiVpa = 'etc'; // Placeholder - Get the actual VPA
+            const upiQrString = '@ybl'; 
+            const bankResponse = await bankApiService.submitMerchantApplication(merchant,upiVpa,upiQrString);
 
             // Update merchant with bank response
             const updated = await merchantService.updateStatus(
@@ -314,7 +316,7 @@ export class MerchantController {
 
             const updated = await merchantService.updateStatus(
                 merchantId,
-                'approved'
+                'approved',undefined
             );
 
             // Send notification
