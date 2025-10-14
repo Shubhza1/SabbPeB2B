@@ -14,32 +14,26 @@ RUN npm run build
 # Stage 2: Serve with NGINX
 FROM nginx:alpine
 
-# Copy the NGINX config (create it separately)
-RUN mkdir -p /etc/nginx/conf.d
+# Remove default config
+RUN rm /etc/nginx/conf.d/default.conf
 
-RUN cat > /etc/nginx/conf.d/default.conf << 'NGINX_CONFIG'
-server {
-    listen 8080 default_server;
-    listen [::]:8080 default_server;
-    
-    root /usr/share/nginx/html;
-    index index.html index.htm;
-    
-    server_name _;
-
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-
-    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
-        expires 1y;
-        add_header Cache-Control "public, immutable";
-        access_log off;
-    }
-
-    error_page 404 /index.html;
-}
-NGINX_CONFIG
+# Create new config with echo
+RUN echo 'server {' > /etc/nginx/conf.d/default.conf && \
+    echo '    listen 8080 default_server;' >> /etc/nginx/conf.d/default.conf && \
+    echo '    listen [::]:8080 default_server;' >> /etc/nginx/conf.d/default.conf && \
+    echo '    root /usr/share/nginx/html;' >> /etc/nginx/conf.d/default.conf && \
+    echo '    index index.html index.htm;' >> /etc/nginx/conf.d/default.conf && \
+    echo '    server_name _;' >> /etc/nginx/conf.d/default.conf && \
+    echo '    location / {' >> /etc/nginx/conf.d/default.conf && \
+    echo '        try_files $uri $uri/ /index.html;' >> /etc/nginx/conf.d/default.conf && \
+    echo '    }' >> /etc/nginx/conf.d/default.conf && \
+    echo '    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {' >> /etc/nginx/conf.d/default.conf && \
+    echo '        expires 1y;' >> /etc/nginx/conf.d/default.conf && \
+    echo '        add_header Cache-Control "public, immutable";' >> /etc/nginx/conf.d/default.conf && \
+    echo '        access_log off;' >> /etc/nginx/conf.d/default.conf && \
+    echo '    }' >> /etc/nginx/conf.d/default.conf && \
+    echo '    error_page 404 /index.html;' >> /etc/nginx/conf.d/default.conf && \
+    echo '}' >> /etc/nginx/conf.d/default.conf
 
 # Copy built app
 COPY --from=builder /app/dist /usr/share/nginx/html
