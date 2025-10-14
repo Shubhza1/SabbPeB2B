@@ -1,9 +1,8 @@
 #!/bin/sh
+set -e
 
-# Replace the NGINX default port (80) with the PORT env variable provided by Cloud Run (default 8080)
-# This is required for Cloud Run to find the listening service.
-# The `envsubst` command substitutes environment variables into the config file.
-envsubst '$PORT' < /etc/nginx/conf.d/default.conf.template > /etc/nginx/conf.d/default.conf
+# Cloud Run sets PORT env var (default 8080)
+# NGINX config is hardcoded to 8080, so we don't need envsubst
 
-# Start NGINX
+echo "Starting NGINX on port 8080..."
 exec nginx -g 'daemon off;'

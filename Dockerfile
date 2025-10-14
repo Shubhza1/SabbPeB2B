@@ -14,5 +14,5 @@ COPY nginx_start.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/nginx_start.sh
 COPY --from=builder /app/dist /usr/share/nginx/html
 
-EXPOSE 80
+EXPOSE 8080
 CMD ["nginx_start.sh"]
