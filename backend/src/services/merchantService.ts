@@ -174,7 +174,7 @@ export class MerchantService {
         
 
         if (status) {
-            query = query.eq('onboarding_Status', status);
+            query = query.eq('onboarding_status', status);
         }
         const { data, error } = await query;
         if (error) {
