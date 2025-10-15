@@ -58,16 +58,25 @@ export class MerchantService {
      * Get merchant by ID
      */
     async getMerchantById(merchantId: string): Promise<MerchantProfile> {
-        const merchant = merchants.get(merchantId);
-
-        if (!merchant) {
+        const supabase = getSupabaseClient();
+        const { data, error } = await supabase
+            .from('merchant_profiles') // Use the correct table name
+            .select('*')
+            .eq('id', merchantId)       // Query where the 'id' column matches the provided ID
+            .single(); 
+        if (error) {
+            // Log the error for debugging but hide the stack trace from the user
+            console.error('Supabase query failed:', error);
+            throw new Error("Database lookup failed during merchant retrieval.");
+        }
+        if (!data) {
             throw new NotFoundError(
                 'Merchant not found',
                 'MERCHANT_NOT_FOUND'
             );
         }
+        return data as MerchantProfile;
 
-        return merchant;
     }
 
     /**
