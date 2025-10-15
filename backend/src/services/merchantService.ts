@@ -169,7 +169,7 @@ export class MerchantService {
     ): Promise<MerchantProfile[]> {
         const supabase = getSupabaseClient(); 
         let query = supabase
-            .from('merchants') // <-- This now correctly uses the retrieved client
+            .from('merchant_profiles') // <-- This now correctly uses the retrieved client
             .select('*');
         
 
