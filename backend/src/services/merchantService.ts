@@ -1,5 +1,6 @@
 ﻿// src/services/merchantService.ts
 import { v4 as uuidv4 } from 'uuid';
+import { getSupabaseClient } from '../routes/supabase';
 import {
     MerchantProfile,
     MerchantSubmission,
@@ -166,13 +167,22 @@ export class MerchantService {
     async getAllMerchants(
         status?: OnboardingStatus
     ): Promise<MerchantProfile[]> {
-        let allMerchants = Array.from(merchants.values());
+        const supabase = getSupabaseClient(); 
+        let query = supabase
+            .from('merchants') // <-- This now correctly uses the retrieved client
+            .select('*');
+        
 
         if (status) {
-            allMerchants = allMerchants.filter(m => m.onboardingStatus === status);
+            query = query.eq('onboardingStatus', status);
         }
-
-        return allMerchants;
+        const { data, error } = await query;
+        if (error) {
+            // You should define a database error class here for proper error handling
+            console.error('Supabase query failed:', error);
+            throw new Error(`Database error fetching merchants: ${error.message}`);
+        }
+        return data as MerchantProfile[];
     }
 
     /**
