@@ -154,12 +154,16 @@ export const BankDetails: React.FC<BankDetailsProps> = ({
                 throw new Error("User not authenticated");
             }
 
+            if (!merchantProfile?.id) {
+                throw new Error("Merchant profile not found");
+            }
+
             const safePhone = user?.phone?.replace(/\D/g, "") || "unknown";
             const userId = user.id;
             const fileName = `${Date.now()}_${file.name}`;
             const filePath = `${userId}_${safePhone}/cancelled-cheques/${fileName}`;
 
-            // Upload to Supabase Storage
+            // 1. Upload to Supabase Storage
             const { error: uploadError } = await supabase.storage
                 .from('merchant-documents')
                 .upload(filePath, file);
@@ -168,11 +172,30 @@ export const BankDetails: React.FC<BankDetailsProps> = ({
                 throw new Error('Failed to upload to storage');
             }
 
-            // Update local state
+            // 2. ✅ NEW: Insert record into merchant_documents table
+            const { error: insertError } = await supabase
+                .from('merchant_documents')
+                .insert({
+                    merchant_id: merchantProfile.id,
+                    document_type: 'cancelled_cheque',
+                    file_name: file.name,
+                    file_path: filePath,
+                    file_size: file.size,
+                    mime_type: file.type,
+                    status: 'uploaded',
+                    uploaded_at: new Date().toISOString()
+                });
+
+            if (insertError) {
+                console.error('Database insert error:', insertError);
+                throw new Error('Failed to save document record');
+            }
+
+            // 3. Update local state
             setCancelledCheque(file);
             clearError('cancelledCheque');
 
-            // ✅ CRITICAL FIX: Update parent state with document info
+            // 4. Update parent state with document info
             if (onDataChange) {
                 onDataChange({
                     documents: {

@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
+import { useMerchantData } from '@/hooks/useMerchantData';
 
 import {
     Upload,
@@ -441,6 +442,7 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
 }) => {
     const { toast } = useToast();
     const { user } = useAuth(); 
+    const { merchantProfile } = useMerchantData();
     const [formData, setFormData] = useState<FormData>({
         fullName: data?.fullName || '',
         panNumber: data?.panNumber || '',
@@ -591,11 +593,32 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
 
             if (uploadResult.status === 'fulfilled') {
                 finalState.uploadPath = uploadResult.value;
-                 onDataChange?.({
-        documents: {
-            panCard: { file, path: uploadResult.value }
-        }
-    });
+
+                // ✅ NEW: Insert into merchant_documents table
+                if (merchantProfile?.id) {
+                    const { error: insertError } = await supabase
+                        .from('merchant_documents')
+                        .insert({
+                            merchant_id: merchantProfile.id,
+                            document_type: 'pan_card',
+                            file_name: file.name,
+                            file_path: uploadResult.value,
+                            file_size: file.size,
+                            mime_type: file.type,
+                            status: 'uploaded',
+                            uploaded_at: new Date().toISOString()
+                        });
+
+                    if (insertError) {
+                        console.error('Database insert error:', insertError);
+                    }
+                }
+
+                onDataChange?.({
+                    documents: {
+                        panCard: { file, path: uploadResult.value }
+                    }
+                });
                 console.log('PAN card uploaded to:', uploadResult.value);
             } else {
                 finalState.uploadError = 'Upload failed';
@@ -653,7 +676,7 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 description: "An unexpected error occurred. Please try again.",
             });
         }
-    }, [applyOCRResults, toast]);
+    }, [applyOCRResults, toast, merchantProfile, onDataChange]);
 
     const handleAadhaarUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
@@ -686,12 +709,33 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
 
             if (uploadResult.status === 'fulfilled') {
                 finalState.uploadPath = uploadResult.value;
+
+                // ✅ NEW: Insert into merchant_documents table
+                if (merchantProfile?.id) {
+                    const { error: insertError } = await supabase
+                        .from('merchant_documents')
+                        .insert({
+                            merchant_id: merchantProfile.id,
+                            document_type: 'aadhaar_card',
+                            file_name: file.name,
+                            file_path: uploadResult.value,
+                            file_size: file.size,
+                            mime_type: file.type,
+                            status: 'uploaded',
+                            uploaded_at: new Date().toISOString()
+                        });
+
+                    if (insertError) {
+                        console.error('Database insert error:', insertError);
+                    }
+                }
+
                 console.log('Aadhaar card uploaded to:', uploadResult.value);
                 onDataChange?.({
-        documents: {
-            aadhaarCard: { file, path: uploadResult.value }
-        }
-    });
+                    documents: {
+                        aadhaarCard: { file, path: uploadResult.value }
+                    }
+                });
             } else {
                 finalState.uploadError = 'Upload failed';
                 console.error('Upload failed:', uploadResult.reason);
@@ -748,7 +792,7 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 description: "An unexpected error occurred. Please try again.",
             });
         }
-    }, [applyOCRResults, toast]);
+    }, [applyOCRResults, toast, merchantProfile, onDataChange]);
 
     const handleDocUpload = useCallback((docType: 'business' | 'bank') => async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
@@ -758,6 +802,31 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
             const folder = docType === 'business' ? 'business-proofs' : 'bank-statements';
             const uploadPath = await uploadToSupabase(file, folder);
             console.log(`${docType} document uploaded to:`, uploadPath);
+
+            // ✅ Insert into merchant_documents table with type-safe values
+            if (merchantProfile?.id) {
+                const documentTypeMap = {
+                    'business': 'business_proof' as const,
+                    'bank': 'bank_statement' as const
+                };
+
+                const { error: insertError } = await supabase
+                    .from('merchant_documents')
+                    .insert({
+                        merchant_id: merchantProfile.id,
+                        document_type: documentTypeMap[docType],
+                        file_name: file.name,
+                        file_path: uploadPath,
+                        file_size: file.size,
+                        mime_type: file.type,
+                        status: 'uploaded' as const,
+                        uploaded_at: new Date().toISOString()
+                    });
+
+                if (insertError) {
+                    console.error('Database insert error:', insertError);
+                }
+            }
 
             if (docType === 'business') {
                 setBusinessProof(file);
@@ -770,7 +839,7 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
                 setBankStatement(file);
                 onDataChange?.({
                     documents: {
-                        bankStatement: { file, path: uploadPath }  // ✅ CORRECT!
+                        bankStatement: { file, path: uploadPath }
                     }
                 });
             }
@@ -781,13 +850,14 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
             });
 
         } catch (error) {
+            console.error('Upload error:', error);
             toast({
                 variant: "destructive",
                 title: "Upload Failed",
                 description: "Failed to upload document",
             });
         }
-    }, [toast]);
+    }, [toast, merchantProfile, onDataChange]);
 
     const handleInputChange = useCallback((field: keyof FormData) => (event: React.ChangeEvent<HTMLInputElement>) => {
         const value = event.target.value;
