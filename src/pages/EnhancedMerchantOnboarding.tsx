@@ -506,6 +506,7 @@ const EnhancedOnboardingFlow: React.FC = () => {
             }));
         }
     }, [merchantProfile]);
+    // 🐛 DEBUG: Check if documents are fetched and synced
     useEffect(() => {
         console.log('=== DEBUG: Documents State ===');
         console.log('documents from useMerchantData:', documents);
@@ -513,6 +514,49 @@ const EnhancedOnboardingFlow: React.FC = () => {
         console.log('onboardingData.documents:', onboardingData.documents);
         console.log('=============================');
     }, [documents, onboardingData.documents]);
+
+    // ✅ NEW: Sync documents from useMerchantData to onboardingData
+    useEffect(() => {
+        if (documents && documents.length > 0) {
+            console.log('Syncing documents to onboardingData...');
+
+            const documentMap: Record<string, { file: File; path: string }> = {};
+
+            // Map database document_type to onboardingData keys
+            const keyMap: Record<string, string> = {
+                'pan_card': 'panCard',
+                'aadhaar_card': 'aadhaarCard',
+                'business_proof': 'businessProof',
+                'bank_statement': 'bankStatement',
+                'cancelled_cheque': 'cancelledCheque'
+            };
+
+            documents.forEach(doc => {
+                const key = keyMap[doc.document_type];
+                if (key) {
+                    // Create a placeholder File object for display
+                    const placeholderFile = new File([], doc.file_name, {
+                        type: doc.mime_type || 'application/octet-stream'
+                    });
+
+                    documentMap[key] = {
+                        file: placeholderFile,
+                        path: doc.file_path
+                    };
+                }
+            });
+
+            setOnboardingData(prev => ({
+                ...prev,
+                documents: {
+                    ...prev.documents,
+                    ...documentMap
+                }
+            }));
+
+            console.log('Documents synced:', documentMap);
+        }
+    }, [documents]);
 
     useEffect(() => {
         setSavedProgress({
