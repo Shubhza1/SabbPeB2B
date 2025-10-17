@@ -2,12 +2,14 @@
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
-import { CheckCircle, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { CheckCircle, Loader2, LogOut } from 'lucide-react';
 import { useOnboardingFlow } from '@/hooks/useOnboardingFlow';
 import { useMerchantData } from '@/hooks/useMerchantData';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { WelcomeScreen } from '@/components/onboarding/WelcomeScreen';
 import MerchantRegistration from '@/components/onboarding/MerchantRegistration';
@@ -16,6 +18,7 @@ import { BankDetails } from '@/components/onboarding/BankDetails';
 import { ProductSelection } from '@/components/onboarding/ProductSelection';
 import { ReviewSubmit } from '@/components/onboarding/ReviewSubmit';
 import { OnboardingDashboard } from '@/components/onboarding/OnboardingDashboard';
+
 
 export interface OnboardingData {
     fullName: string;
@@ -149,6 +152,27 @@ const SuccessPopup: React.FC<{ isOpen: boolean; onClose: () => void; onGoToDashb
 const EnhancedOnboardingFlow: React.FC = () => {
     const { toast } = useToast();
     const { user } = useAuth();
+    const navigate = useNavigate();
+    const handleSignOut = async () => {
+        try {
+            const { error } = await supabase.auth.signOut();
+            if (error) throw error;
+
+            toast({
+                title: "Signed Out",
+                description: "You have been successfully signed out.",
+            });
+
+            navigate('/auth');
+        } catch (error) {
+            console.error('Sign out error:', error);
+            toast({
+                variant: "destructive",
+                title: "Sign Out Failed",
+                description: "Failed to sign out. Please try again.",
+            });
+        }
+    };
     const [showSuccessPopup, setShowSuccessPopup] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [stepRestored, setStepRestored] = useState(false);
@@ -669,9 +693,21 @@ const EnhancedOnboardingFlow: React.FC = () => {
                                 <h1 className="text-xl font-semibold text-foreground">SabbPe Merchant Onboarding</h1>
                                 <p className="text-sm text-muted-foreground">Step {currentStepIndex + 1} of {totalSteps}: {currentStepInfo?.title}</p>
                             </div>
-                            <div className="text-right">
-                                <div className="text-sm font-medium text-foreground">{Math.round(progress)}% Complete</div>
-                                <div className="text-xs text-muted-foreground">{currentStepInfo?.description}</div>
+                            <div className="flex items-center gap-4">
+                                <div className="text-right">
+                                    <div className="text-sm font-medium text-foreground">{Math.round(progress)}% Complete</div>
+                                    <div className="text-xs text-muted-foreground">{currentStepInfo?.description}</div>
+                                </div>
+                                {/* ✅ NEW: SignOut Button */}
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={handleSignOut}
+                                    className="flex items-center gap-2"
+                                >
+                                    <LogOut className="h-4 w-4" />
+                                    Sign Out
+                                </Button>
                             </div>
                         </div>
                         <div className="mb-4">
