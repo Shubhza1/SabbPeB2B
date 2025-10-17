@@ -66,13 +66,21 @@ interface FormData {
     businessName: string;
     gstNumber: string;
     hasGST: boolean;
+    documents?: {
+        panCard?: { file: File; path: string };
+        aadhaarCard?: { file: File; path: string };
+        businessProof?: { file: File; path: string };
+        bankStatement?: { file: File; path: string };  // ✅ Registration page
+        cancelledCheque?: { file: File; path: string }; // ✅ Bank Details page
+        [key: string]: { file: File; path: string } | undefined;
+    };
 }
 
 interface MerchantRegistrationProps {
     onNext?: () => void;
     onPrev?: () => void;
     data?: FormData;
-    onDataChange?: (data: FormData) => void;
+    onDataChange?: (data: Partial<FormData>) => void;
 }
 
 interface DocumentState {
@@ -461,6 +469,41 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
     const [businessProof, setBusinessProof] = useState<File | null>(null);
     const [bankStatement, setBankStatement] = useState<File | null>(null);
     const [autoFilledFields, setAutoFilledFields] = useState<Set<string>>(new Set());
+    React.useEffect(() => {
+        if (data?.documents) {
+            // Sync PAN document
+            if (data.documents.panCard) {
+                setPanDocument({
+                    file: data.documents.panCard.file,
+                    uploadStatus: 'success',
+                    ocrStatus: 'success',
+                    ocrProgress: 100,
+                    uploadPath: data.documents.panCard.path
+                });
+            }
+
+            // Sync Aadhaar document
+            if (data.documents.aadhaarCard) {
+                setAadhaarDocument({
+                    file: data.documents.aadhaarCard.file,
+                    uploadStatus: 'success',
+                    ocrStatus: 'success',
+                    ocrProgress: 100,
+                    uploadPath: data.documents.aadhaarCard.path
+                });
+            }
+
+            // Sync Business Proof
+            if (data.documents.businessProof) {
+                setBusinessProof(data.documents.businessProof.file);
+            }
+
+            // Sync Bank Statement
+            if (data.documents.bankStatement) {
+                setBankStatement(data.documents.bankStatement.file);
+            }
+        }
+    }, [data?.documents]);
 
     const uploadToSupabase = async (file: File, documentType: string): Promise<string> => {
     if (!user?.id) {
@@ -719,18 +762,17 @@ const MerchantRegistration: React.FC<MerchantRegistrationProps> = ({
             if (docType === 'business') {
                 setBusinessProof(file);
                 onDataChange?.({
-        documents: {
-            businessProof: { file, path: uploadPath }
-        }
-    });
+                    documents: {
+                        businessProof: { file, path: uploadPath }
+                    }
+                });
             } else {
                 setBankStatement(file);
                 onDataChange?.({
-        documents: {
-            cancelledCheque: { file, path: uploadPath }  // Assuming bank statement is cancelled cheque
-        }
-    });
-
+                    documents: {
+                        bankStatement: { file, path: uploadPath }  // ✅ CORRECT!
+                    }
+                });
             }
 
             toast({
