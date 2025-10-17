@@ -506,6 +506,13 @@ const EnhancedOnboardingFlow: React.FC = () => {
             }));
         }
     }, [merchantProfile]);
+    useEffect(() => {
+        console.log('=== DEBUG: Documents State ===');
+        console.log('documents from useMerchantData:', documents);
+        console.log('documents length:', documents?.length);
+        console.log('onboardingData.documents:', onboardingData.documents);
+        console.log('=============================');
+    }, [documents, onboardingData.documents]);
 
     useEffect(() => {
         setSavedProgress({
